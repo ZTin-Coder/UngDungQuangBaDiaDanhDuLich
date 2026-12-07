@@ -1,0 +1,6 @@
+B1: Chạy backend
+dotnet run --project .\backend\VietDuKy.Api\VietDuKy.Api.csproj --urls http://0.0.0.0:5000
+B2: Chạy Máy ảo
+D:\android_sdk\sdk\emulator\emulator.exe -avd Android34
+B3: Chạy code
+flutter  run -d emulator-5554

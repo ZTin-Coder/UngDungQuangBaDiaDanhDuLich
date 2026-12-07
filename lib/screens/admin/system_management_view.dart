@@ -1,0 +1,706 @@
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:viet_du_ky/providers/admin_controller.dart';
+import 'package:viet_du_ky/providers/auth_controller.dart';
+import 'package:viet_du_ky/models/review_model.dart';
+import 'package:viet_du_ky/models/user_model.dart';
+import 'package:viet_du_ky/utils/app_colors.dart';
+import 'package:viet_du_ky/utils/app_constants.dart';
+import 'package:viet_du_ky/utils/app_routes.dart';
+import 'package:viet_du_ky/widgets/common/admin_bottom_nav.dart';
+import 'package:viet_du_ky/widgets/common/app_network_image.dart';
+
+class SystemManagementView extends StatefulWidget {
+  const SystemManagementView({super.key});
+
+  @override
+  State<SystemManagementView> createState() => _SystemManagementViewState();
+}
+
+class _SystemManagementViewState extends State<SystemManagementView> {
+  @override
+  void initState() {
+    super.initState();
+    AdminController.instance.addListener(_onChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AdminController.instance.loadAdminData();
+    });
+  }
+
+  @override
+  void dispose() {
+    AdminController.instance.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _showAddStaffModal(AdminController adminCtrl) {
+    final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    String selectedRoleTitle = 'Điều phối viên Tour & Lịch trình';
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Cấp tài khoản Quản Trị / Điều Phối Viên',
+                style: GoogleFonts.beVietnamPro(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Họ và tên nhân sự *',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email công vụ (@vietduky.vn) *',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Số điện thoại nội bộ *',
+                ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: selectedRoleTitle,
+                decoration: const InputDecoration(labelText: 'Vai trò phân quyền'),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'Điều phối viên Tour & Lịch trình',
+                    child: Text('Điều phối viên Tour & Lịch trình'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Kiểm duyệt viên Di sản & Đánh giá',
+                    child: Text('Kiểm duyệt viên Di sản & Đánh giá'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Kế toán & Đối soát VNPAY',
+                    child: Text('Kế toán & Đối soát VNPAY'),
+                  ),
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    setModalState(() => selectedRoleTitle = val);
+                  }
+                },
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: AppColors.onPrimary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty ||
+                        emailCtrl.text.trim().isEmpty) {
+                      return;
+                    }
+                    await adminCtrl.addNewStaffAdmin(
+                      fullName: nameCtrl.text,
+                      email: emailCtrl.text,
+                      phone: phoneCtrl.text,
+                      subRoleTitle: selectedRoleTitle,
+                    );
+                    if (!mounted) return;
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        behavior: SnackBarBehavior.floating,
+                        backgroundColor: AppColors.secondary,
+                        content: Text(
+                          'Đã thêm nhân sự "${nameCtrl.text}" (MK mặc định: 12345678)!',
+                          style: GoogleFonts.beVietnamPro(fontSize: 12),
+                        ),
+                      ),
+                    );
+                  },
+                  child: Text(
+                    'Cấp Quyền & Tạo Tài Khoản',
+                    style: GoogleFonts.beVietnamPro(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleBackupDatabase(AdminController adminCtrl) async {
+    final path = await adminCtrl.triggerLocalBackup();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.primary,
+        content: Text(
+          'Sao lưu SQLite thành công tại: ${path.split('/').last}',
+          style: GoogleFonts.beVietnamPro(fontSize: 12),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleAdminLogout() async {
+    await AuthController.instance.logout();
+    if (!mounted) return;
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.login,
+      (route) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final adminCtrl = AdminController.instance;
+    final staffList = adminCtrl.staffAdmins;
+    final reviews = adminCtrl.moderationReviews;
+    final logs = adminCtrl.activityLogs;
+
+    return Scaffold(
+      backgroundColor: AppColors.surface,
+      body: Stack(
+        children: [
+          SingleChildScrollView(
+            padding: EdgeInsets.only(
+              top: MediaQuery.of(context).padding.top + 64 + 12,
+              left: AppConstants.margin,
+              right: AppConstants.margin,
+              bottom: MediaQuery.of(context).padding.bottom + 104,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildSecurityAndBackupCard(adminCtrl),
+                const SizedBox(height: 18),
+                _buildStaffRbacSection(adminCtrl, staffList),
+                const SizedBox(height: 18),
+                _buildReviewModerationSection(adminCtrl, reviews),
+                const SizedBox(height: 18),
+                _buildActivityLogsSection(logs),
+                const SizedBox(height: 18),
+                _buildLogoutButton(),
+              ],
+            ),
+          ),
+          _buildFixedHeader(context),
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: AdminBottomNav(currentIndex: 3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFixedHeader(BuildContext context) {
+    final topPadding = MediaQuery.of(context).padding.top;
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            height: topPadding + 64,
+            padding: EdgeInsets.only(
+              top: topPadding,
+              left: AppConstants.margin,
+              right: AppConstants.margin,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.surface.withOpacity(0.88),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF104C3D).withOpacity(0.05),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Hệ Thống & Phân Quyền',
+                  style: GoogleFonts.beVietnamPro(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.secondaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'ISO-27001',
+                    style: GoogleFonts.beVietnamPro(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSecurityAndBackupCard(AdminController adminCtrl) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF104C3D).withOpacity(0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Bảo mật & Sao lưu Dữ liệu SQLite',
+            style: GoogleFonts.beVietnamPro(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Xác thực 2 lớp bắt buộc (2FA)',
+                      style: GoogleFonts.beVietnamPro(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.onSurface,
+                      ),
+                    ),
+                    Text(
+                      'Áp dụng cho toàn bộ tài khoản Quản trị viên',
+                      style: GoogleFonts.beVietnamPro(
+                        fontSize: 11,
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: adminCtrl.twoFactorMandatory,
+                activeColor: AppColors.primary,
+                onChanged: (val) => adminCtrl.toggleTwoFactorMandatory(val),
+              ),
+            ],
+          ),
+          const Divider(height: 20, color: AppColors.surfaceContainer),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bản sao lưu gần nhất',
+                      style: GoogleFonts.beVietnamPro(
+                        fontSize: 11,
+                        color: AppColors.outline,
+                      ),
+                    ),
+                    Text(
+                      adminCtrl.lastBackupInfo,
+                      style: GoogleFonts.beVietnamPro(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.secondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: AppColors.onPrimary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                onPressed: () => _handleBackupDatabase(adminCtrl),
+                icon: const Icon(Icons.backup_outlined, size: 16),
+                label: Text(
+                  'Sao lưu ngay',
+                  style: GoogleFonts.beVietnamPro(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStaffRbacSection(
+    AdminController adminCtrl,
+    List<UserModel> staffList,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Nhân sự Quản trị (${staffList.length})',
+                style: GoogleFonts.beVietnamPro(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _showAddStaffModal(adminCtrl),
+                icon: const Icon(
+                  Icons.person_add_alt_1_rounded,
+                  size: 16,
+                  color: AppColors.secondary,
+                ),
+                label: Text(
+                  'Thêm nhân sự',
+                  style: GoogleFonts.beVietnamPro(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.secondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...staffList.map((staff) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  AppNetworkImage(
+                    imageUrl: staff.avatarPath ?? AppConstants.adminAvatarUrl,
+                    width: 40,
+                    height: 40,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${staff.fullName} (${staff.userCode})',
+                          style: GoogleFonts.beVietnamPro(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.onSurface,
+                          ),
+                        ),
+                        Text(
+                          staff.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.beVietnamPro(
+                            fontSize: 11,
+                            color: AppColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.secondaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'ACTIVE',
+                      style: GoogleFonts.beVietnamPro(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReviewModerationSection(
+    AdminController adminCtrl,
+    List<ReviewModel> reviews,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Kiểm duyệt Đánh giá Cộng đồng (${reviews.length})',
+            style: GoogleFonts.beVietnamPro(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...reviews.take(4).map((r) {
+            final isVisible = r.status == 'VISIBLE';
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${r.userFullName ?? 'Lữ khách'} • ${r.rating}★',
+                        style: GoogleFonts.beVietnamPro(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () {
+                          if (r.reviewId != null) {
+                            adminCtrl.moderateReview(
+                              r.reviewId!,
+                              isVisible ? 'HIDDEN' : 'VISIBLE',
+                            );
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isVisible
+                                ? AppColors.secondaryContainer
+                                : AppColors.errorContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            isVisible ? 'Đang hiển thị (Ẩn)' : 'Đã ẩn (Hiện lại)',
+                            style: GoogleFonts.beVietnamPro(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: isVisible
+                                  ? AppColors.onSecondaryContainer
+                                  : AppColors.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    r.comment,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.beVietnamPro(
+                      fontSize: 12,
+                      color: AppColors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActivityLogsSection(List<Map<String, dynamic>> logs) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Nhật ký Kiểm toán Hệ thống (Audit Logs)',
+            style: GoogleFonts.beVietnamPro(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...logs.take(5).map((log) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.history_toggle_off_rounded,
+                    size: 16,
+                    color: AppColors.secondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (log['Action'] ?? '').toString(),
+                          style: GoogleFonts.beVietnamPro(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.onSurface,
+                          ),
+                        ),
+                        if (log['Detail'] != null)
+                          Text(
+                            log['Detail'].toString(),
+                            style: GoogleFonts.beVietnamPro(
+                              fontSize: 11,
+                              color: AppColors.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLogoutButton() {
+    return SizedBox(
+      height: 50,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.error,
+          side: BorderSide(color: AppColors.error.withOpacity(0.45)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+        onPressed: _handleAdminLogout,
+        icon: const Icon(Icons.logout_rounded, size: 19),
+        label: Text(
+          'Đăng Xuất Cổng Quản Trị',
+          style: GoogleFonts.beVietnamPro(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -15,6 +15,7 @@ import 'package:viet_du_ky/providers/profile_controller.dart';
 import 'package:viet_du_ky/providers/review_controller.dart';
 import 'package:viet_du_ky/providers/search_controller.dart';
 import 'package:viet_du_ky/database/database_helper.dart';
+import 'package:viet_du_ky/models/order_model.dart';
 import 'package:viet_du_ky/services/api_service.dart';
 import 'package:viet_du_ky/utils/app_colors.dart';
 import 'package:viet_du_ky/utils/app_routes.dart';
@@ -225,7 +226,10 @@ class VietDuKyApp extends StatelessWidget {
       case AppRoutes.profile:
         return _buildPageRoute(const ProfileView(), settings);
       case AppRoutes.myTours:
-        return _buildPageRoute(const MyToursView(), settings);
+        return _buildPageRoute(
+          MyToursView(initialHistory: settings.arguments == 'history'),
+          settings,
+        );
       case AppRoutes.bookingDetail:
         return _buildPageRoute(const BookingDetailView(), settings);
       case AppRoutes.checkout:
@@ -233,9 +237,11 @@ class VietDuKyApp extends StatelessWidget {
       case AppRoutes.notifications:
         return _buildPageRoute(const NotificationView(), settings);
       case AppRoutes.writeReview:
-        final destId = settings.arguments as int?;
+        final order = settings.arguments;
         return _buildPageRoute(
-          WriteReviewView(destinationId: destId),
+          order is OrderModel && order.orderId != null
+              ? WriteReviewView(order: order)
+              : const MyToursView(initialHistory: true),
           settings,
         );
 

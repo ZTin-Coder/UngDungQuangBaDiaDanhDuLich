@@ -370,7 +370,20 @@ class DatabaseHelper {
         if (!searchText.contains(normalizedKeyword)) return false;
       }
       return true;
-    }).toList(growable: false);
+    }).map((destination) =>
+        includeHidden ? destination : _withPublicReviewStats(destination))
+        .toList(growable: false);
+  }
+
+  DestinationModel _withPublicReviewStats(DestinationModel destination) {
+    final visible = _reviews.where((review) =>
+        review.destinationId == destination.destinationId &&
+        review.status == 'VISIBLE').toList();
+    final total = visible.fold<int>(0, (sum, review) => sum + review.rating);
+    return destination.copyWith(
+      reviewCount: visible.length,
+      avgRating: visible.isEmpty ? 0.0 : total / visible.length,
+    );
   }
 
   Future<DestinationModel?> getDestinationById(int destinationId) async {
@@ -384,7 +397,7 @@ class DatabaseHelper {
             'Landmark API response must contain a JSON object.',
           );
         }
-        return _destinationFromApi(response);
+        return _withPublicReviewStats(_destinationFromApi(response));
       } on ApiException catch (error) {
         if (error.statusCode == 404) return null;
         rethrow;
@@ -392,7 +405,9 @@ class DatabaseHelper {
     }
 
     for (final destination in _destinations) {
-      if (destination.destinationId == destinationId) return destination;
+      if (destination.destinationId == destinationId) {
+        return _withPublicReviewStats(destination);
+      }
     }
     return null;
   }
@@ -573,6 +588,7 @@ class DatabaseHelper {
     final ids = _favorites[userId] ?? const <int>{};
     return _destinations
         .where((item) => ids.contains(item.destinationId))
+        .map(_withPublicReviewStats)
         .toList(growable: false);
   }
 
@@ -757,46 +773,118 @@ class DatabaseHelper {
     final index = _reviews.indexWhere((review) => review.reviewId == reviewId);
     if (index < 0) throw StateError('Review $reviewId does not exist.');
     final old = _reviews[index];
+    if (old.status != 'VISIBLE') {
+      throw StateError('Đánh giá không còn hiển thị.');
+    }
     _reviews[index] = _copyReview(old, helpfulCount: old.helpfulCount + 1);
   }
 
-  Future<bool> submitReviewTransaction(ReviewModel review) async {
+  Future<List<ReviewModel>> getReviewsForUser(int userId) async =>
+      _reviews.where((review) => review.userId == userId).toList(growable: false);
+
+  // Một đơn hoàn thành chỉ được đánh giá một lần, kể cả khi bài bị ẩn.
+  Future<void> submitReviewTransaction(ReviewModel review) async {
+    final user = _users.where((item) => item.userId == review.userId).firstOrNull;
+    if (user == null || !user.isActive || user.isAdmin) {
+      throw StateError('Chỉ lữ khách đang hoạt động mới được gửi đánh giá.');
+    }
+    final order = _orders.where((item) => item.orderId == review.orderId)
+        .firstOrNull;
+    if (review.orderId == null || order == null ||
+        order.userId != review.userId ||
+        order.destinationId != review.destinationId ||
+        order.status != 'COMPLETED') {
+      throw StateError('Chỉ được đánh giá chuyến đi đã hoàn thành của bạn.');
+    }
+    if (_reviews.any((item) => item.orderId == review.orderId)) {
+      throw StateError('Chuyến đi này đã có đánh giá.');
+    }
+    final subRatings = [
+      review.sceneryRating, review.serviceRating,
+      review.foodRating, review.safetyRating,
+    ];
+    if (review.rating < 1 || review.rating > 5 ||
+        subRatings.any((rating) => !rating.isFinite || rating < 1 || rating > 5) ||
+        review.comment.trim().length < 10) {
+      throw StateError('Vui lòng nhập đánh giá hợp lệ (1–5 sao, từ 10 ký tự).');
+    }
     final id = _nextId(_reviews.map((item) => item.reviewId));
-    _reviews.insert(0, _copyReview(review, reviewId: id));
-    final destinationIndex = _destinations.indexWhere(
-      (item) => item.destinationId == review.destinationId,
-    );
-    if (destinationIndex >= 0) {
-      final old = _destinations[destinationIndex];
-      final nextCount = old.reviewCount + 1;
-      final nextRating =
-          ((old.avgRating * old.reviewCount) + review.rating) / nextCount;
-      _destinations[destinationIndex] = old.copyWith(
-        avgRating: nextRating,
-        reviewCount: nextCount,
-      );
-    }
-    final userIndex = _users.indexWhere((user) => user.userId == review.userId);
-    if (userIndex >= 0) {
-      final user = _users[userIndex];
-      _users[userIndex] = user.copyWith(rewardPoints: user.rewardPoints + 100);
-    }
-    return true;
+    // Không công khai, không tính điểm sao hay thưởng trước khi duyệt.
+    _reviews.insert(0, _copyReview(
+      review,
+      reviewId: id,
+      status: 'PENDING',
+      clearModerationNote: true,
+      isRewarded: 0,
+      userFullName: user.fullName,
+      userAvatar: user.avatarPath,
+      destinationName: order.destinationName,
+    ));
   }
 
   Future<void> updateReviewStatus(
     int reviewId,
     String status, {
-    String? reply,
+    required int adminId,
+    String? reason,
   }) async {
+    final admin = _users.where((item) => item.userId == adminId).firstOrNull;
+    if (admin == null || !admin.isActive || !admin.isAdmin) {
+      throw StateError('Chỉ quản trị viên được kiểm duyệt đánh giá.');
+    }
+    if (status != 'VISIBLE' && status != 'HIDDEN') {
+      throw StateError('Trạng thái kiểm duyệt không hợp lệ.');
+    }
+    final note = reason?.trim() ?? '';
+    if (status == 'HIDDEN' && (note.isEmpty || note.length > 500)) {
+      throw StateError('Lý do ẩn đánh giá phải có từ 1 đến 500 ký tự.');
+    }
     final index = _reviews.indexWhere((review) => review.reviewId == reviewId);
-    if (index < 0) throw StateError('Review $reviewId does not exist.');
+    if (index < 0) throw StateError('Không tìm thấy đánh giá.');
+    final old = _reviews[index];
+    if (old.status == status) return; // Không gửi thông báo/thưởng lặp.
+    final userIndex = _users.indexWhere((user) => user.userId == old.userId);
+    final shouldReward = status == 'VISIBLE' &&
+        old.orderId != null && old.isRewarded == 0 && userIndex >= 0;
+    if (shouldReward) {
+      final user = _users[userIndex];
+      _users[userIndex] = user.copyWith(rewardPoints: user.rewardPoints + 100);
+    }
     _reviews[index] = _copyReview(
-      _reviews[index],
+      old,
       status: status,
-      replyContent: reply,
-      replyCount: reply == null ? null : _reviews[index].replyCount + 1,
+      moderationNote: status == 'HIDDEN' ? note : null,
+      clearModerationNote: status == 'VISIBLE',
+      isRewarded: shouldReward ? 1 : old.isRewarded,
     );
+    final order = _orders.where((item) => item.orderId == old.orderId)
+        .firstOrNull;
+    final trip = order?.orderCode ?? 'đánh giá #$reviewId';
+    final destination = old.destinationName ??
+        _destinations.where((item) => item.destinationId == old.destinationId)
+            .map((item) => item.name).firstOrNull ?? 'chuyến đi';
+    final hidden = status == 'HIDDEN';
+    final content = hidden
+        ? 'Đánh giá của bạn về $destination ($trip) đã bị ẩn. Lý do: $note'
+        : 'Đánh giá của bạn về $destination ($trip) đã được '
+            '${old.status == 'HIDDEN' ? 'hiển thị lại' : 'duyệt'}.'
+            '${shouldReward ? ' Bạn nhận +100 điểm Ký Sự.' : ''}';
+    _notifications.insert(0, NotificationModel(
+      notificationId: _nextId(_notifications.map((item) => item.notificationId)),
+      userId: old.userId,
+      relatedDestinationId: old.destinationId,
+      relatedOrderId: old.orderId,
+      title: hidden ? 'Đánh giá bị ẩn' : 'Đánh giá đã được duyệt',
+      content: content,
+      createdAt: DateTime.now().toIso8601String(),
+      category: 'system',
+      labelTag: 'Kiểm duyệt',
+    ));
+    _activityLogs.insert(0, {
+      'Action': hidden ? 'Ẩn đánh giá' : 'Duyệt đánh giá',
+      'Detail': 'Review #$reviewId — Admin #$adminId'
+          '${hidden ? ': $note' : ''}',
+    });
   }
 
   Future<List<NotificationModel>> getNotificationsForUser(
@@ -815,9 +903,9 @@ class DatabaseHelper {
       .where((item) => item.userId == userId && item.isRead == 0)
       .length;
 
-  Future<void> markNotificationRead(int notificationId) async {
+  Future<void> markNotificationRead(int notificationId, {required int userId}) async {
     final index = _notifications.indexWhere(
-      (item) => item.notificationId == notificationId,
+      (item) => item.notificationId == notificationId && item.userId == userId,
     );
     if (index < 0)
       throw StateError('Notification $notificationId does not exist.');
@@ -931,6 +1019,12 @@ class DatabaseHelper {
     String? status,
     String? replyContent,
     int? replyCount,
+    String? moderationNote,
+    bool clearModerationNote = false,
+    int? isRewarded,
+    String? userFullName,
+    String? userAvatar,
+    String? destinationName,
   }) =>
       ReviewModel(
         reviewId: reviewId ?? review.reviewId,
@@ -941,7 +1035,7 @@ class DatabaseHelper {
         imagePath: review.imagePath,
         visitDate: review.visitDate,
         status: status ?? review.status,
-        moderationNote: review.moderationNote,
+        moderationNote: clearModerationNote ? null : moderationNote ?? review.moderationNote,
         createdAt: review.createdAt,
         updatedAt: DateTime.now().toIso8601String(),
         orderId: review.orderId,
@@ -955,10 +1049,10 @@ class DatabaseHelper {
         helpfulCount: helpfulCount ?? review.helpfulCount,
         replyCount: replyCount ?? review.replyCount,
         replyContent: replyContent ?? review.replyContent,
-        isRewarded: review.isRewarded,
-        userFullName: review.userFullName,
-        userAvatar: review.userAvatar,
-        destinationName: review.destinationName,
+        isRewarded: isRewarded ?? review.isRewarded,
+        userFullName: userFullName ?? review.userFullName,
+        userAvatar: userAvatar ?? review.userAvatar,
+        destinationName: destinationName ?? review.destinationName,
       );
 
   NotificationModel _copyNotification(

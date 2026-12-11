@@ -6,7 +6,7 @@ class ReviewModel {
   final String comment;
   final String? imagePath; // Danh sách URL cách nhau dấu phẩy
   final String? visitDate;
-  final String status; // 'VISIBLE' | 'HIDDEN'
+  final String status; // 'PENDING' | 'VISIBLE' | 'HIDDEN'
   final String? moderationNote;
   final String createdAt;
   final String updatedAt;

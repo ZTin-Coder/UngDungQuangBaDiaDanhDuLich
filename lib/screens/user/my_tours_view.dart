@@ -14,7 +14,8 @@ import 'package:viet_du_ky/widgets/common/app_network_image.dart';
 import 'package:viet_du_ky/widgets/common/traveler_bottom_nav.dart';
 
 class MyToursView extends StatefulWidget {
-  const MyToursView({super.key});
+  final bool initialHistory;
+  const MyToursView({super.key, this.initialHistory = false});
 
   @override
   State<MyToursView> createState() => _MyToursViewState();
@@ -26,6 +27,7 @@ class _MyToursViewState extends State<MyToursView> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialHistory) _selectedTabIndex = 2;
     BookingController.instance.addListener(_onChanged);
     FavoriteController.instance.addListener(_onChanged);
 
@@ -681,6 +683,7 @@ class _MyToursViewState extends State<MyToursView> {
     return Column(
       children: orders.map((order) {
         final isCompleted = order.status == 'COMPLETED';
+        final review = BookingController.instance.reviewForOrder(order.orderId);
         return Container(
           margin: const EdgeInsets.only(bottom: 14),
           padding: const EdgeInsets.all(14),
@@ -779,7 +782,42 @@ class _MyToursViewState extends State<MyToursView> {
                   ),
                 ],
               ),
-              if (isCompleted) ...[
+              if (isCompleted && review != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: review.status == 'HIDDEN'
+                        ? AppColors.errorContainer
+                        : AppColors.secondaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        switch (review.status) {
+                          'PENDING' => 'Đánh giá đang chờ duyệt',
+                          'HIDDEN' => 'Đánh giá đã bị ẩn',
+                          _ => 'Đánh giá đã được duyệt',
+                        },
+                        style: GoogleFonts.beVietnamPro(
+                          fontWeight: FontWeight.w700,
+                          color: review.status == 'HIDDEN'
+                              ? AppColors.onErrorContainer
+                              : AppColors.onSecondaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('${review.rating}★ · ${review.comment}'),
+                      if (review.status == 'HIDDEN')
+                        Text('Lý do: ${review.moderationNote ?? 'Chưa có lý do'}'),
+                    ],
+                  ),
+                ),
+              ],
+              if (isCompleted && review == null && order.orderId != null) ...[
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -793,14 +831,19 @@ class _MyToursViewState extends State<MyToursView> {
                         borderRadius: BorderRadius.circular(999),
                       ),
                     ),
-                    onPressed: () => Navigator.pushNamed(
-                      context,
-                      AppRoutes.writeReview,
-                      arguments: order.destinationId,
-                    ),
+                    onPressed: () async {
+                      await Navigator.pushNamed(
+                        context,
+                        AppRoutes.writeReview,
+                        arguments: order,
+                      );
+                      if (mounted) {
+                        await BookingController.instance.loadMyOrders();
+                      }
+                    },
                     icon: const Icon(Icons.star_outline_rounded, size: 17),
                     label: Text(
-                      'Viết đánh giá (+100 điểm Ký Sự)',
+                      'Viết đánh giá (+100 điểm khi duyệt)',
                       style: GoogleFonts.beVietnamPro(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,

@@ -4,18 +4,20 @@ import 'package:viet_du_ky/database/database_helper.dart';
 import 'package:viet_du_ky/models/review_model.dart';
 import 'package:viet_du_ky/utils/app_constants.dart';
 import 'package:viet_du_ky/providers/auth_controller.dart';
-import 'package:viet_du_ky/providers/destination_controller.dart';
-import 'package:viet_du_ky/providers/home_controller.dart';
 
 class ReviewController extends ChangeNotifier {
   static final ReviewController instance = ReviewController._internal();
   ReviewController._internal();
 
   List<ReviewModel> _reviews = [];
+  List<ReviewModel> _allVisibleReviews = [];
   String _selectedFilter = 'Tất cả';
   bool _isLoading = false;
+  int? _loadedDestinationId;
+  int _loadRequest = 0;
 
   List<ReviewModel> get reviews => _reviews;
+  List<ReviewModel> get allVisibleReviews => _allVisibleReviews;
   String get selectedFilter => _selectedFilter;
   bool get isLoading => _isLoading;
 
@@ -23,20 +25,31 @@ class ReviewController extends ChangeNotifier {
     int destinationId, {
     String? filter,
   }) async {
-    if (filter != null) {
-      _selectedFilter = filter;
+    final request = ++_loadRequest;
+    if (_loadedDestinationId != destinationId) {
+      _reviews = [];
+      _allVisibleReviews = [];
+      _loadedDestinationId = destinationId;
+      _selectedFilter = 'Tất cả';
     }
+    if (filter != null) _selectedFilter = filter;
+    final selectedFilter = _selectedFilter;
     _isLoading = true;
     notifyListeners();
 
     try {
-      _reviews = await DatabaseHelper.instance.getReviewsForDestination(
-        destinationId,
-        filter: _selectedFilter,
-      );
+      final all = await DatabaseHelper.instance.getReviewsForDestination(destinationId);
+      final filtered = selectedFilter == 'Tất cả' ? all :
+          await DatabaseHelper.instance.getReviewsForDestination(
+            destinationId, filter: selectedFilter);
+      if (request != _loadRequest) return;
+      _allVisibleReviews = all;
+      _reviews = filtered;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (request == _loadRequest) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -45,24 +58,33 @@ class ReviewController extends ChangeNotifier {
     await loadReviewsForDestination(destinationId);
   }
 
-  Future<String> loadSavedDraft() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(AppConstants.prefReviewDraft) ?? '';
+  String _draftKey(int orderId) {
+    final userId = AuthController.instance.currentUser?.userId;
+    if (userId == null) throw StateError('Vui lòng đăng nhập.');
+    return '${AppConstants.prefReviewDraft}_${userId}_$orderId';
   }
 
-  Future<void> saveDraft(String content) async {
+  Future<String> loadSavedDraft(int orderId) async {
+    final key = _draftKey(orderId);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(AppConstants.prefReviewDraft, content);
+    return prefs.getString(key) ?? '';
   }
 
-  Future<void> clearDraft() async {
+  Future<void> saveDraft(int orderId, String content) async {
+    final key = _draftKey(orderId);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(AppConstants.prefReviewDraft);
+    await prefs.setString(key, content);
   }
 
-  Future<bool> submitReview({
+  Future<void> clearDraft(int orderId) async {
+    final key = _draftKey(orderId);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(key);
+  }
+
+  Future<void> submitReview({
     required int destinationId,
-    int? orderId,
+    required int orderId,
     required int overallRating,
     required double sceneryRating,
     required double serviceRating,
@@ -73,18 +95,18 @@ class ReviewController extends ChangeNotifier {
     required String tripType,
   }) async {
     final user = AuthController.instance.currentUser;
-    if (user?.userId == null) return false;
+    if (user == null || user.userId == null) throw StateError('Vui lòng đăng nhập.');
 
     final now = DateTime.now().toIso8601String();
     final review = ReviewModel(
       destinationId: destinationId,
-      userId: user!.userId!,
+      userId: user.userId!,
       orderId: orderId,
       rating: overallRating,
       comment: comment.trim(),
       imagePath: imagePaths.join(','),
       visitDate: now.split('T').first,
-      status: 'VISIBLE',
+      status: 'PENDING',
       createdAt: now,
       updatedAt: now,
       sceneryRating: sceneryRating,
@@ -96,13 +118,11 @@ class ReviewController extends ChangeNotifier {
       badgeTag: 'Hành trình đã xác thực',
     );
 
-    final rewarded =
-        await DatabaseHelper.instance.submitReviewTransaction(review);
-    await clearDraft();
-    await AuthController.instance.refreshCurrentUser();
-    await DestinationController.instance.openDestinationDetail(destinationId);
-    await HomeController.instance.loadHomeData();
-    await loadReviewsForDestination(destinationId);
-    return rewarded;
+    await DatabaseHelper.instance.submitReviewTransaction(review);
+    try {
+      await clearDraft(orderId);
+    } catch (error) {
+      debugPrint('Không thể xóa nháp: $error');
+    }
   }
 }

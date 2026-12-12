@@ -7,6 +7,7 @@ import 'package:viet_du_ky/models/review_model.dart';
 import 'package:viet_du_ky/models/user_model.dart';
 import 'package:viet_du_ky/utils/app_constants.dart';
 import 'package:viet_du_ky/providers/home_controller.dart';
+import 'package:viet_du_ky/providers/auth_controller.dart';
 
 class AdminController extends ChangeNotifier {
   static final AdminController instance = AdminController._internal();
@@ -335,15 +336,21 @@ class AdminController extends ChangeNotifier {
   Future<void> moderateReview(
     int reviewId,
     String nextStatus, {
-    String? reply,
+    String? reason,
   }) async {
+    final admin = AuthController.instance.currentUser;
+    if (admin == null || admin.userId == null || !admin.isAdmin || !admin.isActive) {
+      throw StateError('Bạn không có quyền kiểm duyệt đánh giá.');
+    }
     await DatabaseHelper.instance.updateReviewStatus(
       reviewId,
       nextStatus,
-      reply: reply,
+      adminId: admin.userId!,
+      reason: reason,
     );
     _moderationReviews =
         await DatabaseHelper.instance.getAllReviewsForModeration();
+    _activityLogs = await DatabaseHelper.instance.getActivityLogs();
     notifyListeners();
   }
 }

@@ -69,6 +69,7 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
     final reviewCtrl = ReviewController.instance;
     final dest = DestinationController.instance.selectedDestination;
     final reviews = reviewCtrl.reviews;
+    final allReviews = reviewCtrl.allVisibleReviews;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -84,10 +85,7 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildRatingOverviewBentoCard(
-                  dest?.avgRating ?? 5.0,
-                  dest?.reviewCount ?? reviews.length,
-                ),
+                _buildRatingOverviewBentoCard(allReviews),
                 const SizedBox(height: 16),
                 _buildFilterChipsRow(reviewCtrl),
                 const SizedBox(height: 16),
@@ -197,7 +195,7 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    '100% Xác thực',
+                    'Đánh giá đã duyệt',
                     style: GoogleFonts.beVietnamPro(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -213,13 +211,22 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
     );
   }
 
-  Widget _buildRatingOverviewBentoCard(double avgRating, int totalCount) {
+  Widget _buildRatingOverviewBentoCard(List<ReviewModel> reviews) {
+    final totalCount = reviews.length;
+    String average(double Function(ReviewModel) value) => totalCount == 0
+        ? '—'
+        : (reviews.fold<double>(0, (sum, review) => sum + value(review)) /
+                totalCount).toStringAsFixed(1);
+    final avgRating = totalCount == 0
+        ? 0.0
+        : reviews.fold<int>(0, (sum, review) => sum + review.rating) / totalCount;
     final starBars = [
-      {'star': '5★', 'ratio': 0.92},
-      {'star': '4★', 'ratio': 0.06},
-      {'star': '3★', 'ratio': 0.02},
-      {'star': '2★', 'ratio': 0.00},
-      {'star': '1★', 'ratio': 0.00},
+      for (var star = 5; star >= 1; star--)
+        {
+          'star': '$star★',
+          'ratio': totalCount == 0 ? 0.0 :
+              reviews.where((review) => review.rating == star).length / totalCount,
+        },
     ];
 
     return Container(
@@ -242,7 +249,7 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
               Column(
                 children: [
                   Text(
-                    avgRating.toStringAsFixed(1),
+                    totalCount == 0 ? '—' : avgRating.toStringAsFixed(1),
                     style: GoogleFonts.beVietnamPro(
                       fontSize: 40,
                       fontWeight: FontWeight.w700,
@@ -254,8 +261,9 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
                   Row(
                     children: List.generate(
                       5,
-                      (_) => const Icon(
-                        Icons.star_rounded,
+                      (index) => Icon(
+                        index < avgRating.round()
+                            ? Icons.star_rounded : Icons.star_border_rounded,
                         size: 16,
                         color: AppColors.starGold,
                       ),
@@ -263,7 +271,7 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${totalCount + 1240} lượt đánh giá',
+                    '$totalCount lượt đánh giá',
                     style: GoogleFonts.beVietnamPro(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -317,10 +325,10 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _buildSubCriteriaChip('Cảnh quan', '5.0'),
-              _buildSubCriteriaChip('Dịch vụ', '4.9'),
-              _buildSubCriteriaChip('Ẩm thực', '4.9'),
-              _buildSubCriteriaChip('An toàn', '5.0'),
+              _buildSubCriteriaChip('Cảnh quan', average((r) => r.sceneryRating)),
+              _buildSubCriteriaChip('Dịch vụ', average((r) => r.serviceRating)),
+              _buildSubCriteriaChip('Ẩm thực', average((r) => r.foodRating)),
+              _buildSubCriteriaChip('An toàn', average((r) => r.safetyRating)),
             ],
           ),
         ],
@@ -730,12 +738,12 @@ class _DestinationReviewViewState extends State<DestinationReviewView> {
                 ),
                 onPressed: () => Navigator.pushNamed(
                   context,
-                  AppRoutes.writeReview,
-                  arguments: _targetDestId,
+                  AppRoutes.myTours,
+                  arguments: 'history',
                 ),
                 icon: const Icon(Icons.edit_note_rounded, size: 20),
                 label: Text(
-                  'Viết Đánh Giá & Nhận +100 Điểm Ký Sự',
+                  'Đánh giá chuyến đi đã hoàn thành',
                   style: GoogleFonts.beVietnamPro(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,

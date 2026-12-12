@@ -5,16 +5,18 @@ import 'package:image_picker/image_picker.dart';
 import 'package:viet_du_ky/providers/destination_controller.dart';
 import 'package:viet_du_ky/providers/review_controller.dart';
 import 'package:viet_du_ky/models/destination_model.dart';
+import 'package:viet_du_ky/models/order_model.dart';
+import 'package:viet_du_ky/providers/auth_controller.dart';
 import 'package:viet_du_ky/utils/app_colors.dart';
 import 'package:viet_du_ky/utils/app_constants.dart';
 import 'package:viet_du_ky/widgets/common/app_network_image.dart';
 
 class WriteReviewView extends StatefulWidget {
-  final int? destinationId;
+  final OrderModel order;
 
   const WriteReviewView({
     super.key,
-    this.destinationId,
+    required this.order,
   });
 
   @override
@@ -48,19 +50,29 @@ class _WriteReviewViewState extends State<WriteReviewView> {
     'Du thuyền sạch sẽ',
   ];
 
-  int get _targetDestId =>
-      widget.destinationId ??
-      DestinationController.instance.selectedDestination?.destinationId ??
-      1;
+  int get _targetDestId => widget.order.destinationId;
+  int get _orderId => widget.order.orderId!;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await DestinationController.instance.openDestinationDetail(_targetDestId);
-      final draft = await ReviewController.instance.loadSavedDraft();
-      if (draft.isNotEmpty && mounted) {
-        _commentController.text = draft;
+      if (!mounted) return;
+      try {
+        await DestinationController.instance.openDestinationDetail(_targetDestId);
+      } catch (error) {
+        debugPrint('Không tải được điểm đến: $error');
+      }
+      if (!mounted) return;
+      if (AuthController.instance.currentUser?.userId == widget.order.userId) {
+        try {
+          final draft = await ReviewController.instance.loadSavedDraft(_orderId);
+          if (draft.isNotEmpty && mounted && _commentController.text.isEmpty) {
+            _commentController.text = draft;
+          }
+        } catch (error) {
+          debugPrint('Không đọc được nháp: $error');
+        }
       }
       if (mounted) setState(() {});
     });
@@ -81,15 +93,18 @@ class _WriteReviewViewState extends State<WriteReviewView> {
       if (file != null && mounted) {
         setState(() => _attachedImages.add(file.path));
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _attachedImages.add(AppConstants.haLongThumb1Url));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể chọn ảnh: $error')),
+        );
       }
     }
   }
 
   Future<void> _handleSaveDraft() async {
-    await ReviewController.instance.saveDraft(_commentController.text);
+    if (AuthController.instance.currentUser?.userId != widget.order.userId) return;
+    await ReviewController.instance.saveDraft(_orderId, _commentController.text);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -104,6 +119,7 @@ class _WriteReviewViewState extends State<WriteReviewView> {
   }
 
   Future<void> _handleSubmitReview() async {
+    if (_isSubmitting) return;
     if (_commentController.text.trim().length < 10) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -120,8 +136,12 @@ class _WriteReviewViewState extends State<WriteReviewView> {
 
     setState(() => _isSubmitting = true);
     try {
-      final rewarded = await ReviewController.instance.submitReview(
+      if (AuthController.instance.currentUser?.userId != widget.order.userId) {
+        throw StateError('Chuyến đi không thuộc tài khoản của bạn.');
+      }
+      await ReviewController.instance.submitReview(
         destinationId: _targetDestId,
+        orderId: _orderId,
         overallRating: _overallRating,
         sceneryRating: _sceneryRating,
         serviceRating: _serviceRating,
@@ -138,14 +158,18 @@ class _WriteReviewViewState extends State<WriteReviewView> {
           behavior: SnackBarBehavior.floating,
           backgroundColor: AppColors.secondary,
           content: Text(
-            rewarded
-                ? 'Gửi đánh giá thành công! Bạn nhận được +100 điểm Ký Sự Ngọc Bích!'
-                : 'Đã cập nhật bài đánh giá của bạn thành công!',
+            'Đã gửi đánh giá! Vui lòng chờ quản trị viên kiểm duyệt.',
             style: GoogleFonts.beVietnamPro(fontSize: 12),
           ),
         ),
       );
-      Navigator.pop(context);
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        backgroundColor: AppColors.error,
+        content: Text('Không thể gửi đánh giá: $error'),
+      ));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -153,19 +177,21 @@ class _WriteReviewViewState extends State<WriteReviewView> {
 
   @override
   Widget build(BuildContext context) {
-    final dest = DestinationController.instance.selectedDestination ??
-        const DestinationModel(
-          destinationId: 1,
-          provinceId: 1,
-          categoryId: 1,
-          name: 'Vịnh Hạ Long',
-          summary: 'Hạ Long Serenity Cruises 3N2Đ',
-          description: '',
-          address: 'Vịnh Hạ Long, Quảng Ninh',
-          createdAt: '',
-          updatedAt: '',
-          coverImagePath: AppConstants.haLongCardUrl,
-        );
+    final selected = DestinationController.instance.selectedDestination;
+    final dest = selected?.destinationId == _targetDestId
+        ? selected!
+        : DestinationModel(
+            destinationId: _targetDestId,
+            provinceId: 1,
+            categoryId: 1,
+            name: widget.order.destinationName ?? 'Chuyến đi ${widget.order.orderCode}',
+            summary: widget.order.orderCode,
+            description: '',
+            address: '',
+            createdAt: '',
+            updatedAt: '',
+            coverImagePath: widget.order.destinationImage,
+          );
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -184,6 +210,13 @@ class _WriteReviewViewState extends State<WriteReviewView> {
                 _buildRewardBanner(),
                 const SizedBox(height: 14),
                 _buildDestinationInfoCard(dest),
+                const SizedBox(height: 8),
+                Text(
+                  'Mã chuyến đi: ${widget.order.orderCode} · ${widget.order.bookingDate}',
+                  style: GoogleFonts.beVietnamPro(
+                    fontSize: 12, color: AppColors.onSurfaceVariant,
+                  ),
+                ),
                 const SizedBox(height: 16),
                 _buildStarRatingCard(),
                 const SizedBox(height: 16),
@@ -295,7 +328,7 @@ class _WriteReviewViewState extends State<WriteReviewView> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Chia sẻ cảm nhận chân thực để nhận ngay +100 Điểm Thưởng Ký Sự Ngọc Bích!',
+              'Đánh giá sẽ được kiểm duyệt. Bạn nhận +100 điểm Ký Sự khi được duyệt lần đầu!',
               style: GoogleFonts.beVietnamPro(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -754,8 +787,8 @@ class _WriteReviewViewState extends State<WriteReviewView> {
                     : const Icon(Icons.send_rounded, size: 18),
                 label: Text(
                   _isSubmitting
-                      ? 'Đang đăng đánh giá...'
-                      : 'Đăng Đánh Giá & Nhận Điểm',
+                      ? 'Đang gửi đánh giá...'
+                      : 'Gửi đánh giá chờ duyệt',
                   style: GoogleFonts.beVietnamPro(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,

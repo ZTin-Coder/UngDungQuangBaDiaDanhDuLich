@@ -295,7 +295,9 @@ class _NotificationViewState extends State<NotificationView> {
         if (n.unread && n.notificationId != null) {
           notifCtrl.markAsRead(n.notificationId!);
         }
-        if (n.relatedDestinationId != null) {
+        if (n.labelTag == 'Kiểm duyệt' && n.relatedOrderId != null) {
+          Navigator.pushNamed(context, AppRoutes.myTours, arguments: 'history');
+        } else if (n.relatedDestinationId != null) {
           Navigator.pushNamed(
             context,
             AppRoutes.destinationDetail,
@@ -374,11 +376,14 @@ class _NotificationViewState extends State<NotificationView> {
                     ],
                   ],
                 ),
-                Text(
-                  n.createdAt,
-                  style: GoogleFonts.beVietnamPro(
-                    fontSize: 11,
-                    color: AppColors.outline,
+                Flexible(
+                  child: Text(
+                    n.createdAt.split('T').first,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.beVietnamPro(
+                      fontSize: 11,
+                      color: AppColors.outline,
+                    ),
                   ),
                 ),
               ],

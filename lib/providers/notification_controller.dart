@@ -11,29 +11,42 @@ class NotificationController extends ChangeNotifier {
   List<NotificationModel> _notifications = [];
   String _selectedCategory = 'all'; // 'all' | 'tour' | 'promo' | 'system'
   int _unreadCount = 0;
+  int? _loadedUserId;
   bool _isLoading = false;
 
-  List<NotificationModel> get notifications => _notifications;
+  List<NotificationModel> get notifications =>
+      _loadedUserId == AuthController.instance.currentUser?.userId
+          ? _notifications : const [];
   String get selectedCategory => _selectedCategory;
-  int get unreadCount => _unreadCount;
+  int get unreadCount =>
+      _loadedUserId == AuthController.instance.currentUser?.userId
+          ? _unreadCount : 0;
   bool get isLoading => _isLoading;
 
   Future<void> loadNotifications({String? category}) async {
     if (category != null) {
       _selectedCategory = category;
     }
-    final userId = AuthController.instance.currentUser?.userId ?? 2;
+    final userId = AuthController.instance.currentUser?.userId;
+    if (userId != _loadedUserId || userId == null) {
+      _notifications = [];
+      _unreadCount = 0;
+      _loadedUserId = userId;
+      if (category == null) _selectedCategory = 'all';
+    }
 
     _isLoading = true;
     notifyListeners();
 
     try {
-      _notifications = await DatabaseHelper.instance.getNotificationsForUser(
-        userId,
-        categoryFilter: _selectedCategory,
+      if (userId == null) return;
+      final items = await DatabaseHelper.instance.getNotificationsForUser(
+        userId, categoryFilter: _selectedCategory,
       );
-      _unreadCount =
-          await DatabaseHelper.instance.getUnreadNotificationCount(userId);
+      final unread = await DatabaseHelper.instance.getUnreadNotificationCount(userId);
+      if (AuthController.instance.currentUser?.userId != userId) return;
+      _notifications = items;
+      _unreadCount = unread;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -41,12 +54,15 @@ class NotificationController extends ChangeNotifier {
   }
 
   Future<void> markAsRead(int notificationId) async {
-    await DatabaseHelper.instance.markNotificationRead(notificationId);
+    final userId = AuthController.instance.currentUser?.userId;
+    if (userId == null) return;
+    await DatabaseHelper.instance.markNotificationRead(notificationId, userId: userId);
     await loadNotifications();
   }
 
   Future<void> markAllAsRead() async {
-    final userId = AuthController.instance.currentUser?.userId ?? 2;
+    final userId = AuthController.instance.currentUser?.userId;
+    if (userId == null) return;
     await DatabaseHelper.instance.markAllNotificationsRead(userId);
     await loadNotifications();
   }

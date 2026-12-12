@@ -455,6 +455,8 @@ class _RegisterViewState extends State<RegisterView> {
             controller: _fullNameController,
             icon: Icons.person_outline_rounded,
             hint: 'VD: Nguyễn Quốc Bảo',
+            keyboardType: TextInputType.name,
+            textCapitalization: TextCapitalization.words,
           ),
 
           const SizedBox(height: 12),
@@ -746,6 +748,7 @@ class _RegisterViewState extends State<RegisterView> {
     required IconData icon,
     required String hint,
     TextInputType keyboardType = TextInputType.text,
+    TextCapitalization textCapitalization = TextCapitalization.none,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -756,6 +759,7 @@ class _RegisterViewState extends State<RegisterView> {
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
+        textCapitalization: textCapitalization,
         style: GoogleFonts.beVietnamPro(
           fontSize: 14,
           color: AppColors.onSurface,

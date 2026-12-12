@@ -21,6 +21,14 @@ class AuthService {
   static final AuthService instance = AuthService._internal();
   AuthService._internal();
 
+  static final RegExp _emailPattern =
+      RegExp(r'^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$');
+
+  static bool isValidEmail(String value) => _emailPattern.hasMatch(value.trim());
+
+  static bool isValidPhone(String value) =>
+      RegExp(r'^0\d{9}$').hasMatch(DatabaseHelper.normalizePhone(value));
+
   // Danh sách mã băm SHA-256 của các Admin Key hợp lệ được cấp bởi HQ
   // (Tương ứng với mã cấu hình nội bộ: VDK-ADM-2026, VDK-ADM-8888, VDK-ADM-0001)
   static final Set<String> _validAdminKeyHashes = {
@@ -67,12 +75,7 @@ class AuthService {
       );
     }
 
-    final inputHash = DatabaseHelper.hashPassword(password);
-    // Hỗ trợ cả mật khẩu băm SHA-256 chuẩn và dữ liệu mẫu 'hash_123' từ file SQL gốc
-    final isPasswordMatch = user.passwordHash == inputHash ||
-        (user.passwordHash == 'hash_123' && password == '12345678');
-
-    if (!isPasswordMatch) {
+    if (!verifyPassword(user, password)) {
       return const AuthResult(
         success: false,
         message: 'Mật khẩu truy cập không chính xác. Vui lòng kiểm tra lại.',
@@ -104,6 +107,68 @@ class AuthService {
     );
   }
 
+  bool verifyPassword(UserModel user, String password) {
+    final inputHash = DatabaseHelper.hashPassword(password);
+    return user.passwordHash == inputHash ||
+        (user.passwordHash == 'hash_123' && password == '12345678');
+  }
+
+  Future<AuthResult> changePassword({
+    required UserModel user,
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    if (currentPassword.isEmpty ||
+        newPassword.isEmpty ||
+        confirmPassword.isEmpty) {
+      return const AuthResult(
+        success: false,
+        message: 'Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.',
+      );
+    }
+
+    if (!verifyPassword(user, currentPassword)) {
+      return const AuthResult(
+        success: false,
+        message: 'Mật khẩu hiện tại không chính xác.',
+      );
+    }
+
+    if (newPassword.length < 8) {
+      return const AuthResult(
+        success: false,
+        message: 'Mật khẩu mới phải có tối thiểu 8 ký tự.',
+      );
+    }
+
+    if (newPassword != confirmPassword) {
+      return const AuthResult(
+        success: false,
+        message: 'Hai lần nhập mật khẩu mới không khớp.',
+      );
+    }
+
+    if (verifyPassword(user, newPassword)) {
+      return const AuthResult(
+        success: false,
+        message: 'Mật khẩu mới phải khác mật khẩu hiện tại.',
+      );
+    }
+
+    final updatedUser = user.copyWith(
+      passwordHash: DatabaseHelper.hashPassword(newPassword),
+      updatedAt: DateTime.now().toIso8601String(),
+    );
+    await DatabaseHelper.instance.updateUser(updatedUser);
+
+    return AuthResult(
+      success: true,
+      message: 'Đổi mật khẩu thành công.',
+      user: updatedUser,
+    );
+  }
+
   Future<AuthResult> register({
     required String fullName,
     required String email,
@@ -121,6 +186,22 @@ class AuthService {
         success: false,
         message:
             'Vui lòng điền đầy đủ tất cả các trường thông tin bắt buộc (*).',
+      );
+    }
+
+    final normalizedEmail = email.trim().toLowerCase();
+    final normalizedPhone = DatabaseHelper.normalizePhone(phone);
+    if (!isValidEmail(normalizedEmail)) {
+      return const AuthResult(
+        success: false,
+        message: 'Địa chỉ email không đúng định dạng.',
+      );
+    }
+    if (!isValidPhone(normalizedPhone)) {
+      return const AuthResult(
+        success: false,
+        message:
+            'Số điện thoại cần có 10 chữ số, bắt đầu bằng 0 hoặc mã quốc gia +84.',
       );
     }
 
@@ -155,8 +236,8 @@ class AuthService {
     }
 
     final exists = await DatabaseHelper.instance.isEmailOrPhoneExists(
-      email.trim(),
-      phone.trim().replaceAll(' ', ''),
+      normalizedEmail,
+      normalizedPhone,
     );
     if (exists) {
       return const AuthResult(
@@ -167,10 +248,10 @@ class AuthService {
 
     final now = DateTime.now().toIso8601String();
     final newUser = UserModel(
-      email: email.trim(),
+      email: normalizedEmail,
       passwordHash: DatabaseHelper.hashPassword(password),
       fullName: fullName.trim(),
-      phone: phone.trim().replaceAll(' ', ''),
+      phone: normalizedPhone,
       avatarPath: isAdminRole
           ? AppConstants.adminAvatarUrl
           : AppConstants.profileMainAvatarUrl,
@@ -212,5 +293,6 @@ class AuthService {
   Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(AppConstants.prefLoggedUserId);
+    await prefs.remove(AppConstants.prefRememberMe);
   }
 }

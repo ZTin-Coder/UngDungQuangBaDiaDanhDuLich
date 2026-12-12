@@ -754,7 +754,7 @@ class _LoginViewState extends State<LoginView> {
               ),
               const SizedBox(width: 6),
               Text(
-                'Tài khoản kiểm thử SQLite sẵn có (MK: 12345678)',
+                'Tài khoản demo có sẵn (mật khẩu: 12345678)',
                 style: GoogleFonts.beVietnamPro(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -765,8 +765,8 @@ class _LoginViewState extends State<LoginView> {
           ),
           const SizedBox(height: 6),
           Text(
-            '• Lữ khách: phuong.traveler@vietduky.vn\n'
-            '• Quản trị viên: admin.tin@huit.edu.vn (hoặc #ADM-001)',
+            '• Lữ khách: thinh@gmail.com hoặc 0988123410\n'
+            '• Quản trị viên: tin@gmail.com hoặc #ADM-001',
             style: GoogleFonts.beVietnamPro(
               fontSize: 11,
               height: 1.45,

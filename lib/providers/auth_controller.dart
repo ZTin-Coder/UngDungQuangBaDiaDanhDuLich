@@ -111,6 +111,47 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  bool verifyCurrentPassword(String password) {
+    final user = _currentUser;
+    return user != null &&
+        AuthService.instance.verifyPassword(user, password);
+  }
+
+  Future<AuthResult> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    final user = _currentUser;
+    if (user == null) {
+      return const AuthResult(
+        success: false,
+        message: 'Phiên đăng nhập không còn hợp lệ.',
+      );
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final result = await AuthService.instance.changePassword(
+        user: user,
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+        confirmPassword: confirmPassword,
+      );
+      if (result.success && result.user != null) {
+        _currentUser = result.user;
+      } else {
+        _errorMessage = result.message;
+      }
+      return result;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<AuthResult> register({
     required String fullName,
     required String email,

@@ -7,7 +7,7 @@ class AppConfig {
   static const String apiBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const bool useLocalDemoData = bool.fromEnvironment(
     'USE_LOCAL_DEMO_DATA',
-    defaultValue: false,
+    defaultValue: apiBaseUrl == '',
   );
 }
 

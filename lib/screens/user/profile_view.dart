@@ -6,6 +6,9 @@ import 'package:viet_du_ky/providers/notification_controller.dart';
 import 'package:viet_du_ky/providers/profile_controller.dart';
 import 'package:viet_du_ky/database/database_helper.dart';
 import 'package:viet_du_ky/models/user_model.dart';
+import 'package:viet_du_ky/screens/user/contact_info_view.dart';
+import 'package:viet_du_ky/screens/user/review_tours_view.dart';
+import 'package:viet_du_ky/screens/user/security_settings_view.dart';
 import 'package:viet_du_ky/utils/app_colors.dart';
 import 'package:viet_du_ky/utils/app_constants.dart';
 import 'package:viet_du_ky/utils/app_formatters.dart';
@@ -44,125 +47,6 @@ class _ProfileViewState extends State<ProfileView> {
 
   void _onChanged() {
     if (mounted) setState(() {});
-  }
-
-  void _showEditProfileModal(UserModel user) {
-    final nameCtrl = TextEditingController(text: user.fullName);
-    final titleCtrl = TextEditingController(text: user.title);
-    final phoneCtrl = TextEditingController(text: user.phone ?? '0988 123 410');
-    final emailCtrl = TextEditingController(text: user.email);
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.surfaceContainerLowest,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Chỉnh sửa hồ sơ cá nhân',
-                  style: GoogleFonts.beVietnamPro(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Họ và tên',
-                prefixIcon: Icon(Icons.person_outline_rounded),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: titleCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Danh hiệu / Giới thiệu ngắn',
-                prefixIcon: Icon(Icons.auto_awesome_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: phoneCtrl,
-              keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'Số điện thoại',
-                prefixIcon: Icon(Icons.phone_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'Email liên hệ',
-                prefixIcon: Icon(Icons.mail_outline_rounded),
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              height: 48,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.onPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty) return;
-                  await ProfileController.instance.updateProfileInfo(
-                    fullName: nameCtrl.text,
-                    title: titleCtrl.text,
-                    phone: phoneCtrl.text,
-                    email: emailCtrl.text,
-                  );
-                  if (!mounted) return;
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      backgroundColor: AppColors.secondary,
-                      content: Text(
-                        'Đã cập nhật hồ sơ thành công vào cơ sở dữ liệu!',
-                        style: GoogleFonts.beVietnamPro(fontSize: 12),
-                      ),
-                    ),
-                  );
-                },
-                child: Text(
-                  'Lưu Thay Đổi',
-                  style: GoogleFonts.beVietnamPro(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   void _showTopUpWalletDialog(UserModel user) {
@@ -287,7 +171,6 @@ class _ProfileViewState extends State<ProfileView> {
                 const SizedBox(height: 20),
                 _buildMenuActionGroup(
                   context,
-                  user,
                   notifCtrl.unreadCount,
                 ),
                 const SizedBox(height: 18),
@@ -295,14 +178,14 @@ class _ProfileViewState extends State<ProfileView> {
               ],
             ),
           ),
-          _buildFixedHeader(context, user),
+          _buildFixedHeader(context),
         ],
       ),
       bottomNavigationBar: const TravelerBottomNav(currentIndex: 3),
     );
   }
 
-  Widget _buildFixedHeader(BuildContext context, UserModel user) {
+  Widget _buildFixedHeader(BuildContext context) {
     final topPadding = MediaQuery.of(context).padding.top;
     return Positioned(
       top: 0,
@@ -341,7 +224,12 @@ class _ProfileViewState extends State<ProfileView> {
                 ),
                 InkWell(
                   borderRadius: BorderRadius.circular(999),
-                  onTap: () => _showEditProfileModal(user),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ContactInfoView(),
+                    ),
+                  ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -360,13 +248,13 @@ class _ProfileViewState extends State<ProfileView> {
                     child: Row(
                       children: [
                         const Icon(
-                          Icons.edit_outlined,
+                          Icons.contact_mail_outlined,
                           size: 15,
                           color: AppColors.primary,
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          'Chỉnh sửa',
+                          'Liên hệ',
                           style: GoogleFonts.beVietnamPro(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -720,7 +608,6 @@ class _ProfileViewState extends State<ProfileView> {
 
   Widget _buildMenuActionGroup(
     BuildContext context,
-    UserModel user,
     int unreadNotifications,
   ) {
     return Container(
@@ -763,17 +650,25 @@ class _ProfileViewState extends State<ProfileView> {
           _buildMenuTile(
             icon: Icons.rate_review_outlined,
             title: 'Viết Ký Sự & Đánh giá hành trình',
-            subtitle: 'Đánh giá chuyến đã hoàn thành, nhận điểm khi được duyệt',
-            onTap: () => Navigator.pushNamed(
-              context, AppRoutes.myTours, arguments: 'history',
+            subtitle: 'Nhận ngay +100 điểm thưởng cho mỗi bài cảm nhận',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => const ReviewToursView(),
+              ),
             ),
           ),
           _buildDivider(),
           _buildMenuTile(
             icon: Icons.shield_outlined,
             title: 'Bảo mật & Thông tin định danh',
-            subtitle: 'Xác thực 2 lớp & quản lý phiên đăng nhập',
-            onTap: () => _showEditProfileModal(user),
+            subtitle: 'Thông tin liên hệ, mật khẩu và xác thực 2 yếu tố',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => const SecuritySettingsView(),
+              ),
+            ),
           ),
         ],
       ),

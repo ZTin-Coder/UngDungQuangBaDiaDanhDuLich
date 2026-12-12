@@ -1,5 +1,8 @@
-import 'package:crypto/crypto.dart';
 import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as path;
+import 'package:sqflite/sqflite.dart';
 
 import 'package:viet_du_ky/models/category_model.dart';
 import 'package:viet_du_ky/models/destination_image_model.dart';
@@ -20,6 +23,7 @@ class DatabaseHelper {
   DatabaseHelper._();
 
   static final DatabaseHelper instance = DatabaseHelper._();
+  late final Future<Database> _database = _openDatabase();
   static final String _seedDate = DateTime(2026, 11, 1).toIso8601String();
 
   final List<UserModel> _users = [
@@ -306,10 +310,76 @@ class DatabaseHelper {
     },
   ];
 
-  Future<void> get database async {}
+  Future<Database> get database => _database;
+
+  Future<Database> _openDatabase() async {
+    final databasePath = path.join(
+      await getDatabasesPath(),
+      AppConstants.dbName,
+    );
+    final database = await openDatabase(
+      databasePath,
+      version: AppConstants.dbVersion,
+      onCreate: (db, _) => _createUsersTable(db),
+      onUpgrade: (db, _, __) => _createUsersTable(db),
+    );
+    await _createUsersTable(database);
+
+    var users = await database.query('Users');
+    if (users.isEmpty) {
+      final batch = database.batch();
+      for (final user in _users) {
+        batch.insert(
+          'Users',
+          user.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+      await batch.commit(noResult: true);
+      users = await database.query('Users');
+    }
+
+    _users
+      ..clear()
+      ..addAll(users.map(UserModel.fromMap));
+    return database;
+  }
+
+  Future<void> _createUsersTable(Database database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS Users (
+        UserID INTEGER PRIMARY KEY AUTOINCREMENT,
+        Email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        PasswordHash TEXT NOT NULL,
+        FullName TEXT NOT NULL,
+        Phone TEXT,
+        AvatarPath TEXT,
+        Role TEXT NOT NULL,
+        Status TEXT NOT NULL,
+        CreatedAt TEXT NOT NULL,
+        UpdatedAt TEXT NOT NULL,
+        UserCode TEXT NOT NULL,
+        Title TEXT NOT NULL,
+        MemberTier TEXT NOT NULL,
+        RewardPoints INTEGER NOT NULL,
+        WalletBalance REAL NOT NULL,
+        SubRole TEXT NOT NULL
+      )
+    ''');
+  }
 
   static String hashPassword(String value) =>
       sha256.convert(utf8.encode(value)).toString();
+
+  static String normalizePhone(String value) {
+    var normalized = value.trim().replaceAll(RegExp(r'[\s().-]'), '');
+    if (normalized.startsWith('+84')) {
+      normalized = '0${normalized.substring(3)}';
+    } else if (normalized.startsWith('84')) {
+      normalized = '0${normalized.substring(2)}';
+    }
+    return normalized;
+  }
 
   Future<List<CategoryModel>> getCategories() async =>
       List.unmodifiable(_categories);
@@ -531,6 +601,7 @@ class DatabaseHelper {
   }
 
   Future<UserModel?> getUserById(int userId) async {
+    await database;
     for (final user in _users) {
       if (user.userId == userId) return user;
     }
@@ -539,9 +610,11 @@ class DatabaseHelper {
 
   Future<UserModel?> getUserByIdentifier(String identifier) async {
     final normalized = identifier.trim().toLowerCase();
+    final normalizedPhone = normalizePhone(identifier);
+    await database;
     for (final user in _users) {
       if (user.email.toLowerCase() == normalized ||
-          user.phone?.replaceAll(' ', '').toLowerCase() == normalized ||
+          normalizePhone(user.phone ?? '') == normalizedPhone ||
           user.userCode.toLowerCase() == normalized) {
         return user;
       }
@@ -549,40 +622,77 @@ class DatabaseHelper {
     return null;
   }
 
-  Future<bool> isEmailOrPhoneExists(String email, String phone) async {
+  Future<bool> isEmailOrPhoneExists(
+    String email,
+    String phone, {
+    int? excludingUserId,
+  }) async {
     final normalizedEmail = email.trim().toLowerCase();
-    final normalizedPhone = phone.trim().replaceAll(' ', '');
+    final normalizedPhone = normalizePhone(phone);
+    await database;
     return _users.any(
       (user) =>
-          user.email.toLowerCase() == normalizedEmail ||
-          user.phone?.replaceAll(' ', '') == normalizedPhone,
+          user.userId != excludingUserId &&
+          (user.email.toLowerCase() == normalizedEmail ||
+              normalizePhone(user.phone ?? '') == normalizedPhone),
     );
   }
 
   Future<int> insertUser(UserModel user) async {
-    if (await isEmailOrPhoneExists(user.email, user.phone ?? '')) {
+    final db = await database;
+    final normalizedUser = user.copyWith(
+      email: user.email.trim().toLowerCase(),
+      phone: user.phone == null ? null : normalizePhone(user.phone!),
+    );
+    if (await isEmailOrPhoneExists(
+      normalizedUser.email,
+      normalizedUser.phone ?? '',
+    )) {
       throw StateError('Email or phone number is already registered.');
     }
-    final id = _nextId(_users.map((item) => item.userId));
-    _users.add(user.copyWith(userId: id));
+    final values = normalizedUser.toMap()..remove('UserID');
+    final id = await db.insert('Users', values);
+    _users.add(normalizedUser.copyWith(userId: id));
     _activityLogs.insert(0, {
       'Action': 'Tạo tài khoản',
-      'Detail': user.email,
+      'Detail': normalizedUser.email,
     });
     return id;
   }
 
   Future<void> updateUser(UserModel user) async {
+    final db = await database;
     final id = user.userId;
     if (id == null) throw ArgumentError('User must have an ID.');
+    final normalizedUser = user.copyWith(
+      email: user.email.trim().toLowerCase(),
+      phone: user.phone == null ? null : normalizePhone(user.phone!),
+    );
+    if (await isEmailOrPhoneExists(
+      normalizedUser.email,
+      normalizedUser.phone ?? '',
+      excludingUserId: id,
+    )) {
+      throw StateError('Email or phone number is already registered.');
+    }
+    final values = normalizedUser.toMap()..remove('UserID');
+    final rowsUpdated = await db.update(
+      'Users',
+      values,
+      where: 'UserID = ?',
+      whereArgs: [id],
+    );
+    if (rowsUpdated == 0) throw StateError('User $id does not exist.');
     final index = _users.indexWhere((item) => item.userId == id);
-    if (index < 0) throw StateError('User $id does not exist.');
-    _users[index] = user;
+    if (index >= 0) _users[index] = normalizedUser;
   }
 
-  Future<List<UserModel>> getAllStaffAndAdmins() async => _users
-      .where((user) => user.role.toUpperCase() == 'ADMIN')
-      .toList(growable: false);
+  Future<List<UserModel>> getAllStaffAndAdmins() async {
+    await database;
+    return _users
+        .where((user) => user.role.toUpperCase() == 'ADMIN')
+        .toList(growable: false);
+  }
 
   Future<List<DestinationModel>> getFavoriteDestinations(int userId) async {
     final ids = _favorites[userId] ?? const <int>{};
@@ -768,6 +878,12 @@ class DatabaseHelper {
       return rating == null || rating == review.rating;
     }).toList(growable: false);
   }
+
+  Future<Set<int>> getReviewedDestinationIdsForUser(int userId) async =>
+      _reviews
+          .where((review) => review.userId == userId)
+          .map((review) => review.destinationId)
+          .toSet();
 
   Future<void> incrementReviewHelpful(int reviewId) async {
     final index = _reviews.indexWhere((review) => review.reviewId == reviewId);

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:viet_du_ky/database/database_helper.dart';
 import 'package:viet_du_ky/providers/auth_controller.dart';
+import 'package:viet_du_ky/services/auth_service.dart';
 
 class ProfileController extends ChangeNotifier {
   static final ProfileController instance = ProfileController._internal();
@@ -39,20 +40,30 @@ class ProfileController extends ChangeNotifier {
     }
   }
 
-  Future<bool> updateProfileInfo({
-    required String fullName,
-    required String title,
+  Future<bool> updateContactInfo({
     required String phone,
     required String email,
   }) async {
     final current = AuthController.instance.currentUser;
     if (current == null) return false;
 
+    final normalizedEmail = email.trim().toLowerCase();
+    final normalizedPhone = DatabaseHelper.normalizePhone(phone);
+    if (!AuthService.isValidEmail(normalizedEmail) ||
+        !AuthService.isValidPhone(normalizedPhone)) {
+      return false;
+    }
+
+    final exists = await DatabaseHelper.instance.isEmailOrPhoneExists(
+      normalizedEmail,
+      normalizedPhone,
+      excludingUserId: current.userId,
+    );
+    if (exists) return false;
+
     final updated = current.copyWith(
-      fullName: fullName.trim(),
-      title: title.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
+      phone: normalizedPhone,
+      email: normalizedEmail,
       updatedAt: DateTime.now().toIso8601String(),
     );
 

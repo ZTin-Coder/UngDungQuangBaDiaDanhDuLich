@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:viet_du_ky/database/database_helper.dart';
 import 'package:viet_du_ky/models/destination_model.dart';
 import 'package:viet_du_ky/models/order_model.dart';
+import 'package:viet_du_ky/models/review_model.dart';
 import 'package:viet_du_ky/models/ticket_model.dart';
 import 'package:viet_du_ky/services/booking_service.dart';
 import 'package:viet_du_ky/providers/auth_controller.dart';
@@ -25,6 +26,8 @@ class BookingController extends ChangeNotifier {
   String _specialRequest = '';
 
   List<OrderModel> _myOrders = [];
+  Map<int, ReviewModel> _myReviewsByOrder = {};
+  int? _ordersOwnerId;
   bool _isLoadingOrders = false;
 
   DestinationModel? get bookingDestination => _bookingDestination;
@@ -39,7 +42,12 @@ class BookingController extends ChangeNotifier {
   String get contactPhone => _contactPhone;
   String get contactEmail => _contactEmail;
   String get specialRequest => _specialRequest;
-  List<OrderModel> get myOrders => _myOrders;
+  List<OrderModel> get myOrders =>
+      _ordersOwnerId == AuthController.instance.currentUser?.userId
+          ? _myOrders : const [];
+  ReviewModel? reviewForOrder(int? orderId) =>
+      _ordersOwnerId == AuthController.instance.currentUser?.userId
+          ? _myReviewsByOrder[orderId] : null;
   bool get isLoadingOrders => _isLoadingOrders;
 
   Future<void> initBookingSession(DestinationModel destination) async {
@@ -150,12 +158,25 @@ class BookingController extends ChangeNotifier {
   }
 
   Future<void> loadMyOrders() async {
-    final userId = AuthController.instance.currentUser?.userId ?? 2;
+    final userId = AuthController.instance.currentUser?.userId;
+    if (_ordersOwnerId != userId || userId == null) {
+      _myOrders = [];
+      _myReviewsByOrder = {};
+      _ordersOwnerId = userId;
+    }
     _isLoadingOrders = true;
     notifyListeners();
 
     try {
-      _myOrders = await DatabaseHelper.instance.getOrdersByUser(userId);
+      if (userId == null) return;
+      final orders = await DatabaseHelper.instance.getOrdersByUser(userId);
+      final reviews = await DatabaseHelper.instance.getReviewsForUser(userId);
+      if (AuthController.instance.currentUser?.userId != userId) return;
+      _myOrders = orders;
+      _myReviewsByOrder = {
+        for (final review in reviews)
+          if (review.orderId != null) review.orderId!: review,
+      };
     } finally {
       _isLoadingOrders = false;
       notifyListeners();

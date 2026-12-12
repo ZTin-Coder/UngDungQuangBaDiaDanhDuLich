@@ -19,6 +19,43 @@ class SystemManagementView extends StatefulWidget {
 }
 
 class _SystemManagementViewState extends State<SystemManagementView> {
+  final Set<int> _moderatingIds = {};
+  String _reviewFilter = 'ALL';
+
+  Future<void> _changeReviewStatus(
+    AdminController adminCtrl,
+    ReviewModel review,
+    String status,
+  ) async {
+    final id = review.reviewId;
+    if (id == null || _moderatingIds.contains(id)) return;
+    setState(() => _moderatingIds.add(id));
+    try {
+      String? reason;
+      if (status == 'HIDDEN') {
+        reason = await showDialog<String>(
+          context: context,
+          builder: (context) => const _HideReviewDialog(),
+        );
+        if (reason == null || !mounted) return;
+      }
+      await adminCtrl.moderateReview(id, status, reason: reason);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(status == 'HIDDEN'
+            ? 'Đã ẩn đánh giá và gửi lý do cho khách.'
+            : 'Đã duyệt đánh giá và thông báo cho khách.'),
+      ));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Kiểm duyệt thất bại: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _moderatingIds.remove(id));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -523,6 +560,21 @@ class _SystemManagementViewState extends State<SystemManagementView> {
     AdminController adminCtrl,
     List<ReviewModel> reviews,
   ) {
+    final pending = reviews.where((r) => r.status == 'PENDING').length;
+    final filtered = reviews.where((r) =>
+        _reviewFilter == 'ALL' || r.status == _reviewFilter).toList()
+      ..sort((a, b) {
+        final priorityA = a.status == 'PENDING' ? 0 : 1;
+        final priorityB = b.status == 'PENDING' ? 0 : 1;
+        final priority = priorityA.compareTo(priorityB);
+        return priority != 0 ? priority : b.createdAt.compareTo(a.createdAt);
+      });
+    const filters = {
+      'ALL': 'Tất cả',
+      'PENDING': 'Chờ duyệt',
+      'VISIBLE': 'Đã duyệt',
+      'HIDDEN': 'Đã ẩn',
+    };
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -533,18 +585,35 @@ class _SystemManagementViewState extends State<SystemManagementView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Kiểm duyệt Đánh giá Cộng đồng (${reviews.length})',
+            'Kiểm duyệt Đánh giá Cộng đồng ($pending chờ duyệt)',
             style: GoogleFonts.beVietnamPro(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+              fontSize: 15, fontWeight: FontWeight.w700,
               color: AppColors.primary,
             ),
           ),
           const SizedBox(height: 10),
-          ...reviews.take(4).map((r) {
-            final isVisible = r.status == 'VISIBLE';
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final entry in filters.entries)
+                ChoiceChip(
+                  label: Text(entry.value),
+                  selected: _reviewFilter == entry.key,
+                  onSelected: (_) => setState(() => _reviewFilter = entry.key),
+                ),
+            ],
+          ),
+          if (filtered.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Không có đánh giá trong mục này.'),
+            ),
+          ...filtered.map((r) {
+            final isPending = r.status == 'PENDING';
+            final isHidden = r.status == 'HIDDEN';
+            final busy = _moderatingIds.contains(r.reviewId);
             return Container(
-              margin: const EdgeInsets.only(bottom: 10),
+              margin: const EdgeInsets.only(top: 10),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: AppColors.surfaceContainerLow,
@@ -553,60 +622,79 @@ class _SystemManagementViewState extends State<SystemManagementView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${r.userFullName ?? 'Lữ khách'} • ${r.rating}★',
-                        style: GoogleFonts.beVietnamPro(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () {
-                          if (r.reviewId != null) {
-                            adminCtrl.moderateReview(
-                              r.reviewId!,
-                              isVisible ? 'HIDDEN' : 'VISIBLE',
-                            );
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isVisible
-                                ? AppColors.secondaryContainer
-                                : AppColors.errorContainer,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            isVisible ? 'Đang hiển thị (Ẩn)' : 'Đã ẩn (Hiện lại)',
-                            style: GoogleFonts.beVietnamPro(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: isVisible
-                                  ? AppColors.onSecondaryContainer
-                                  : AppColors.onErrorContainer,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    '${r.userFullName ?? 'Lữ khách'} • ${r.rating}★',
+                    style: GoogleFonts.beVietnamPro(
+                      fontWeight: FontWeight.w700, color: AppColors.primary,
+                    ),
+                  ),
+                  Text(
+                    '${r.destinationName ?? 'Điểm đến #${r.destinationId}'}'
+                    ' • ${r.orderId == null ? 'Đánh giá mẫu' : 'Đơn #${r.orderId}'}',
+                    style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    r.comment,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.beVietnamPro(
-                      fontSize: 12,
-                      color: AppColors.onSurfaceVariant,
+                    isPending ? 'Chờ duyệt' : isHidden ? 'Đã ẩn' : 'Đã duyệt',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isHidden ? AppColors.error : AppColors.primary,
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  // Hiển thị toàn bộ nội dung để admin có thể kiểm duyệt.
+                  Text(r.comment),
+                  if (r.imageList.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 80,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: r.imageList.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 6),
+                        itemBuilder: (_, index) => InkWell(
+                          onTap: () => showDialog<void>(
+                            context: context,
+                            builder: (context) => Dialog(
+                              child: AppNetworkImage(
+                                imageUrl: r.imageList[index],
+                                fit: BoxFit.contain,
+                                height: 320,
+                              ),
+                            ),
+                          ),
+                          child: AppNetworkImage(
+                            imageUrl: r.imageList[index],
+                            width: 80, height: 80,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (isHidden) ...[
+                    const SizedBox(height: 8),
+                    Text('Lý do đã gửi: ${r.moderationNote ?? 'Chưa có lý do'}'),
+                  ],
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      if (isPending || isHidden)
+                        FilledButton(
+                          onPressed: busy || r.reviewId == null ? null :
+                              () => _changeReviewStatus(adminCtrl, r, 'VISIBLE'),
+                          child: Text(isHidden ? 'Hiện lại' : 'Duyệt'),
+                        ),
+                      if (!isHidden)
+                        OutlinedButton.icon(
+                          onPressed: busy || r.reviewId == null ? null :
+                              () => _changeReviewStatus(adminCtrl, r, 'HIDDEN'),
+                          icon: const Icon(Icons.visibility_off_outlined),
+                          label: const Text('Ẩn và gửi lý do'),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -701,6 +789,94 @@ class _SystemManagementViewState extends State<SystemManagementView> {
           ),
         ),
       ),
+    );
+  }
+}
+
+// Lý do là thông báo riêng, không phải phản hồi công khai của admin.
+class _HideReviewDialog extends StatefulWidget {
+  const _HideReviewDialog();
+
+  @override
+  State<_HideReviewDialog> createState() => _HideReviewDialogState();
+}
+
+class _HideReviewDialogState extends State<_HideReviewDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Gửi lý do hủy / ẩn đánh giá'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Đánh giá sẽ không xuất hiện công khai. '
+                'Khách nhận được lý do trong mục Thông báo.',
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final preset in const [
+                    'Spam hoặc quảng cáo',
+                    'Ngôn từ không phù hợp',
+                    'Nội dung không liên quan chuyến đi',
+                  ])
+                    ActionChip(
+                      label: Text(preset),
+                      onPressed: () => _reason.text = preset,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _reason,
+                maxLength: 500,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Lý do (bắt buộc)',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final reason = value?.trim() ?? '';
+                  if (reason.isEmpty) return 'Vui lòng nhập lý do.';
+                  if (reason.length > 500) return 'Tối đa 500 ký tự.';
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Quay lại'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState?.validate() ?? false) {
+              Navigator.pop(context, _reason.text.trim());
+            }
+          },
+          child: const Text('Xác nhận và gửi lý do'),
+        ),
+      ],
     );
   }
 }
